@@ -1,0 +1,168 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+MANIFEST
+*.manifest
+*.spec
+pip-log.txt
+pip-delete-this-directory.txt
+
+# Virtual Environment
+venv/
+env/
+ENV/
+env.bak/
+venv.bak/
+backend/venv/
+backend/env/
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.code-workspace
+
+# Testing
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+*.cover
+.hypothesis/
+playwright-report/
+test-results/
+coverage/
+
+# Environment Variables
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Database
+*.db
+*.sqlite
+*.sqlite3
+finomaly.db
+test_finomaly.db
+
+# ML Models & Data
+ml/artifacts/*.pkl
+ml/artifacts/*.joblib
+ml/artifacts/*.h5
+ml/artifacts/*.onnx
+ml/datasets/generated/*
+!ml/datasets/generated/.gitkeep
+!ml/artifacts/.gitkeep
+
+# Logs
+*.log
+logs/
+backend/logs/
+
+# Docker
+.docker/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/build/
+frontend/.vite/
+frontend/.eslintcache
+node_modules/
+
+# OS
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# Temporary files
+*.tmp
+*.temp
+.cache/
+*.swp
+*.swo
+
+# Redis dumps
+dump.rdb
+
+# Backup files
+*.bak
+*.backup
+
+# Cleanup backups
+cleanup_backup_*/
+
+# Reports
+reports/
+*.pdf
+*.csv
+
+# Certificates
+*.pem
+*.key
+*.crt
+*.cer
+*.p12
+
+# Secrets
+secrets/
+.secrets/
+
+# CI/CD
+.github/workflows/*.local.yml
+
+# Alembic
+alembic/versions/__pycache__/
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
+
+# Jupyter
+.ipynb_checkpoints/
+*.ipynb
+
+# Documentation builds
+docs/_build/
+docs/.doctrees/
+site/
+
+# macOS
+.AppleDouble
+.LSOverride
+Icon
+._*
+
+# Windows
+[Dd]esktop.ini
+$RECYCLE.BIN/
+*.lnk
+
+# Linux
+*~
+
+# Sentry
+.sentryclirc

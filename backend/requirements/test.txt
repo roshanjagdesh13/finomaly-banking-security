@@ -1,0 +1,10 @@
+-r dev.txt
+
+# E2E Testing
+playwright==1.41.1
+
+# Load Testing
+locust==2.20.0
+
+# Test Data
+mimesis==13.1.0
