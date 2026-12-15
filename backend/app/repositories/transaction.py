@@ -59,10 +59,10 @@ class TransactionRepository(BaseRepository[Transaction]):
             if filters.get("is_suspicious") is not None:
                 conditions.append(Transaction.is_suspicious == filters["is_suspicious"])
             
-            if filters.get("min_amount"):
+            if filters.get("min_amount") is not None:
                 conditions.append(Transaction.amount >= filters["min_amount"])
             
-            if filters.get("max_amount"):
+            if filters.get("max_amount") is not None:
                 conditions.append(Transaction.amount <= filters["max_amount"])
             
             if filters.get("start_date"):

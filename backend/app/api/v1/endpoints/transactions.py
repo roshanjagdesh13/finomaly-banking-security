@@ -2,8 +2,11 @@
 Transaction API Endpoints
 REST API for transaction management
 """
+from decimal import Decimal
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -71,8 +74,8 @@ async def list_transactions(
     risk_level: str = None,
     status: str = None,
     is_suspicious: bool = None,
-    min_amount: float = None,
-    max_amount: float = None,
+    min_amount: Decimal = None,
+    max_amount: Decimal = None,
     country: str = None,
     channel: str = None,
     page: int = 1,
@@ -96,21 +99,27 @@ async def list_transactions(
     """
     service = TransactionService(db)
     
-    # Build filter params
-    filters = TransactionFilterParams(
-        transaction_type=transaction_type,
-        risk_level=risk_level,
-        status=status,
-        is_suspicious=is_suspicious,
-        min_amount=min_amount,
-        max_amount=max_amount,
-        country=country,
-        channel=channel,
-        page=page,
-        page_size=page_size,
-        sort_by=sort_by,
-        sort_order=sort_order
-    )
+    try:
+        filters = TransactionFilterParams(
+            transaction_type=transaction_type,
+            risk_level=risk_level,
+            status=status,
+            is_suspicious=is_suspicious,
+            min_amount=min_amount,
+            max_amount=max_amount,
+            country=country,
+            channel=channel,
+            page=page,
+            page_size=page_size,
+            sort_by=sort_by,
+            sort_order=sort_order,
+        )
+    except ValidationError as exc:
+        errors = [
+            {**error, "loc": ("query", *error["loc"])}
+            for error in exc.errors(include_url=False, include_context=False)
+        ]
+        raise RequestValidationError(errors) from exc
     
     transactions, total = await service.get_transactions(filters)
     
