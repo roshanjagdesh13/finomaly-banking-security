@@ -30,37 +30,51 @@ class MLInferenceService:
     def _load_models(self) -> None:
         """Load trained models from disk"""
         model_path = Path(settings.ML_MODEL_PATH)
+        version = settings.ML_ARTIFACT_VERSION
+        suffix = "latest" if version is None else f"v{version}"
         
         if not model_path.exists():
             print(f"Warning: Model path {model_path} does not exist")
             return
         
         try:
+            if version is not None:
+                required = ("feature_scaler", "feature_names")
+                if not all((model_path / f"{name}_{suffix}.joblib").is_file() for name in required):
+                    print(f"Warning: Missing preprocessing artifacts for model version {version}")
+                    return
+
             # Load fraud classifier
-            classifier_path = model_path / "fraud_classifier_latest.joblib"
+            classifier_path = model_path / f"fraud_classifier_{suffix}.joblib"
             if classifier_path.exists():
                 self.fraud_classifier = joblib.load(classifier_path)
                 print("✓ Loaded fraud classifier")
             
             # Load anomaly detector
-            anomaly_path = model_path / "anomaly_detector_latest.joblib"
+            anomaly_path = model_path / f"anomaly_detector_{suffix}.joblib"
             if anomaly_path.exists():
                 self.anomaly_detector = joblib.load(anomaly_path)
                 print("✓ Loaded anomaly detector")
             
             # Load feature scaler
-            scaler_path = model_path / "feature_scaler_latest.joblib"
+            scaler_path = model_path / f"feature_scaler_{suffix}.joblib"
             if scaler_path.exists():
                 self.feature_scaler = joblib.load(scaler_path)
                 print("✓ Loaded feature scaler")
             
             # Load feature names
-            features_path = model_path / "feature_names_latest.joblib"
+            features_path = model_path / f"feature_names_{suffix}.joblib"
             if features_path.exists():
                 self.feature_names = joblib.load(features_path)
                 print(f"✓ Loaded {len(self.feature_names)} feature names")
             
+            if version is not None and self.feature_names and self.is_available():
+                self.model_version = version
         except Exception as e:
+            self.fraud_classifier = None
+            self.anomaly_detector = None
+            self.feature_scaler = None
+            self.feature_names = None
             print(f"Warning: Could not load ML models: {e}")
     
     def predict_fraud(

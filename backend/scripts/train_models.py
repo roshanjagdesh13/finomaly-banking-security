@@ -266,7 +266,7 @@ async def train_models(lookback_days: int = 90, model_type: str = 'all', version
         expire_on_commit=False,
     )
     
-    trainer = MLModelTrainer()
+    trainer = MLModelTrainer(settings.ML_MODEL_PATH)
     
     try:
         async with async_session_factory() as session:
@@ -302,6 +302,7 @@ async def train_models(lookback_days: int = 90, model_type: str = 'all', version
             # Save scaler
             scaler_path = trainer.output_dir / f"feature_scaler_v{version}.joblib"
             joblib.dump(scaler, scaler_path)
+            joblib.dump(X_train.columns.tolist(), trainer.output_dir / f"feature_names_v{version}.joblib")
             print(f"✓ Saved scaler to {scaler_path}")
             
             # Train models
