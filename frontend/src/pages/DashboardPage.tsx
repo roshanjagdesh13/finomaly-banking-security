@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
 import { 
-  TrendingUp, 
   AlertTriangle, 
   Shield, 
   DollarSign, 
@@ -12,6 +11,7 @@ import {
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { cn } from '@/lib/utils'
 
 interface DashboardStats {
   total_transactions_24h: number

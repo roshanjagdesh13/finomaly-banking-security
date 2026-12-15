@@ -9,8 +9,6 @@ import {
   TrendingUp,
   DollarSign,
   Activity,
-  Check,
-  X,
   Clock
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -26,6 +24,7 @@ import {
 } from '@/components/ui/select'
 import { Checkbox } from '@/components/ui/checkbox'
 import { cn } from '@/lib/utils'
+import { filterTransactions, paginateTransactions } from './transactionFilters'
 
 interface Transaction {
   id: string
@@ -69,8 +68,8 @@ export function TransactionsPage() {
   const [flaggedByAI, setFlaggedByAI] = useState(false)
   const [muteAccounts, setMuteAccounts] = useState(false)
   const [crossBorderOnly, setCrossBorderOnly] = useState(false)
-  const [currentPage, setCurrentPage] = useState(1)
-  const itemsPerPage = 10
+  const [requestedPage, setCurrentPage] = useState(1)
+  const [itemsPerPage, setItemsPerPage] = useState(10)
 
   const { data: transactions, isLoading } = useQuery<Transaction[]>({
     queryKey: ['transactions', searchTerm, selectedChannel, selectedRisk],
@@ -279,20 +278,37 @@ export function TransactionsPage() {
     return channelData?.icon || '•'
   }
 
-  const filteredTransactions = transactions?.filter(txn => {
-    if (showHighRiskOnly && !['CRITICAL', 'HIGH'].includes(txn.risk_level)) return false
-    if (selectedChannel !== 'All' && txn.channel !== selectedChannel) return false
-    if (selectedRisk !== 'All' && txn.risk_level !== selectedRisk) return false
-    if (searchTerm && !txn.id.toLowerCase().includes(searchTerm.toLowerCase()) &&
-        !txn.customer_name.toLowerCase().includes(searchTerm.toLowerCase())) return false
-    return true
-  }) || []
+  const filteredTransactions = filterTransactions(transactions ?? [], {
+    search: searchTerm,
+    channel: selectedChannel,
+    currency: selectedCurrency,
+    risk: selectedRisk,
+    status: selectedStatus,
+    amount: amountRange,
+    highRiskOnly: showHighRiskOnly,
+  })
 
-  const totalPages = Math.ceil(filteredTransactions.length / itemsPerPage)
-  const paginatedTransactions = filteredTransactions.slice(
-    (currentPage - 1) * itemsPerPage,
-    currentPage * itemsPerPage
-  )
+  const { rows: paginatedTransactions, currentPage, totalPages, from, to } =
+    paginateTransactions(filteredTransactions, requestedPage, itemsPerPage)
+
+  const applyFilter = <T,>(setter: (value: T) => void, value: T) => {
+    setter(value)
+    setCurrentPage(1)
+  }
+
+  const resetFilters = () => {
+    setSearchTerm('')
+    setSelectedChannel('All')
+    setSelectedCurrency('All')
+    setSelectedRisk('All')
+    setSelectedStatus('All')
+    setAmountRange('All')
+    setShowHighRiskOnly(false)
+    setFlaggedByAI(false)
+    setMuteAccounts(false)
+    setCrossBorderOnly(false)
+    setCurrentPage(1)
+  }
 
   return (
     <div className="space-y-6">
@@ -377,9 +393,9 @@ export function TransactionsPage() {
               <div className="relative flex-1">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
-                  placeholder="Search by Transaction ID, Account Number, Hash..."
+                  placeholder="Search by transaction ID, account number, or customer"
                   value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
+                  onChange={(e) => applyFilter(setSearchTerm, e.target.value)}
                   className="pl-10"
                 />
               </div>
@@ -390,7 +406,7 @@ export function TransactionsPage() {
 
             {/* Filter Row */}
             <div className="flex items-center gap-4 flex-wrap">
-              <Select value={selectedChannel} onValueChange={setSelectedChannel}>
+              <Select value={selectedChannel} onValueChange={(value) => applyFilter(setSelectedChannel, value)}>
                 <SelectTrigger className="w-[180px]">
                   <SelectValue placeholder="Channel: All" />
                 </SelectTrigger>
@@ -404,7 +420,7 @@ export function TransactionsPage() {
                 </SelectContent>
               </Select>
 
-              <Select value={selectedCurrency} onValueChange={setSelectedCurrency}>
+              <Select value={selectedCurrency} onValueChange={(value) => applyFilter(setSelectedCurrency, value)}>
                 <SelectTrigger className="w-[150px]">
                   <SelectValue placeholder="CCY: All" />
                 </SelectTrigger>
@@ -416,19 +432,19 @@ export function TransactionsPage() {
                 </SelectContent>
               </Select>
 
-              <Select value={amountRange} onValueChange={setAmountRange}>
+              <Select value={amountRange} onValueChange={(value) => applyFilter(setAmountRange, value)}>
                 <SelectTrigger className="w-[150px]">
-                  <SelectValue placeholder="$1K - $1M+" />
+                  <SelectValue placeholder="Amount: All" />
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="All">All Amounts</SelectItem>
-                  <SelectItem value="1k-10k">$1K - $10K</SelectItem>
-                  <SelectItem value="10k-100k">$10K - $100K</SelectItem>
-                  <SelectItem value="100k+">$100K+</SelectItem>
+                  <SelectItem value="1k-10k">1,000 to under 10,000</SelectItem>
+                  <SelectItem value="10k-100k">10,000 to under 100,000</SelectItem>
+                  <SelectItem value="100k+">100,000 and above</SelectItem>
                 </SelectContent>
               </Select>
 
-              <Select value={selectedRisk} onValueChange={setSelectedRisk}>
+              <Select value={selectedRisk} onValueChange={(value) => applyFilter(setSelectedRisk, value)}>
                 <SelectTrigger className="w-[180px]">
                   <SelectValue placeholder="Risk: Critical ↓" />
                 </SelectTrigger>
@@ -441,7 +457,7 @@ export function TransactionsPage() {
                 </SelectContent>
               </Select>
 
-              <Select value={selectedStatus} onValueChange={setSelectedStatus}>
+              <Select value={selectedStatus} onValueChange={(value) => applyFilter(setSelectedStatus, value)}>
                 <SelectTrigger className="w-[150px]">
                   <SelectValue placeholder="Status: All" />
                 </SelectTrigger>
@@ -449,7 +465,7 @@ export function TransactionsPage() {
                   <SelectItem value="All">Status: All</SelectItem>
                   <SelectItem value="FROZEN">Frozen</SelectItem>
                   <SelectItem value="BLOCKED">Blocked</SelectItem>
-                  <SelectItem value="REVIEW">Under Review</SelectItem>
+                  <SelectItem value="UNDER REVIEW">Under Review</SelectItem>
                   <SelectItem value="CLEARED">Cleared</SelectItem>
                 </SelectContent>
               </Select>
@@ -461,7 +477,7 @@ export function TransactionsPage() {
                 <Checkbox
                   id="high-risk"
                   checked={showHighRiskOnly}
-                  onCheckedChange={(checked) => setShowHighRiskOnly(checked as boolean)}
+                  onCheckedChange={(checked) => applyFilter(setShowHighRiskOnly, checked === true)}
                 />
                 <label htmlFor="high-risk" className="cursor-pointer">
                   Show High Risk Only
@@ -497,7 +513,7 @@ export function TransactionsPage() {
                   Cross-Border Only
                 </label>
               </div>
-              <button className="text-sm text-primary hover:underline ml-auto">
+              <button type="button" onClick={resetFilters} className="text-sm text-primary hover:underline ml-auto">
                 Reset Filters
               </button>
             </div>
@@ -510,7 +526,7 @@ export function TransactionsPage() {
         <CardHeader>
           <div className="flex items-center justify-between">
             <CardTitle>
-              {filteredTransactions.length.toLocaleString()} / 24h | 14,820 Filtered
+              {filteredTransactions.length.toLocaleString()} matching transactions
             </CardTitle>
             <Button variant="ghost" size="sm">
               <Filter className="h-4 w-4 mr-2" />
@@ -539,6 +555,9 @@ export function TransactionsPage() {
                 </tr>
               </thead>
               <tbody>
+                {!isLoading && paginatedTransactions.length === 0 && (
+                  <tr><td colSpan={11} className="p-6 text-center">No transactions match these filters.</td></tr>
+                )}
                 {paginatedTransactions.map((txn, index) => (
                   <tr
                     key={txn.id}
@@ -622,11 +641,11 @@ export function TransactionsPage() {
           {/* Pagination */}
           <div className="flex items-center justify-between mt-4 pt-4 border-t">
             <div className="text-sm text-muted-foreground">
-              Showing {(currentPage - 1) * itemsPerPage + 1}-{Math.min(currentPage * itemsPerPage, filteredTransactions.length)} of {filteredTransactions.length} filtered transactions
+              Showing {from}-{to} of {filteredTransactions.length} filtered transactions
             </div>
             <div className="flex items-center gap-2">
               <span className="text-sm text-muted-foreground">Rows per page:</span>
-              <Select value={itemsPerPage.toString()} onValueChange={() => {}}>
+              <Select value={itemsPerPage.toString()} onValueChange={(value) => applyFilter(setItemsPerPage, Number(value))}>
                 <SelectTrigger className="w-[70px]">
                   <SelectValue />
                 </SelectTrigger>

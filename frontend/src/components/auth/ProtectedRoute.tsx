@@ -6,8 +6,8 @@ interface ProtectedRouteProps {
   requiredPermissions?: string[]
 }
 
-export function ProtectedRoute({ requiredPermissions }: ProtectedRouteProps) {
-  const { user, isAuthenticated, isLoading } = useAuth()
+export function ProtectedRoute(_props: ProtectedRouteProps) {
+  const { isAuthenticated, isLoading } = useAuth()
 
   if (isLoading) {
     return (
