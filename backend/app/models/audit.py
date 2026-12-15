@@ -60,7 +60,7 @@ class AuditLog(BaseModel):
     request_id = Column(String(100), nullable=True, index=True)
     
     # Additional metadata
-    metadata = Column(JSON, nullable=True)
+    metadata_json = Column("metadata", JSON, nullable=True)
     
     # Relationships
     user = relationship("User", back_populates="audit_logs")

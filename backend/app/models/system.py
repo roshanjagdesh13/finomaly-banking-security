@@ -150,7 +150,7 @@ class IdempotencyRecord(BaseModel):
     expires_at = Column(DateTime, nullable=False, index=True)
     
     # Additional metadata
-    metadata = Column(JSON, nullable=True)
+    metadata_json = Column("metadata", JSON, nullable=True)
     
     def __repr__(self) -> str:
         return f"<IdempotencyRecord {self.idempotency_key}>"

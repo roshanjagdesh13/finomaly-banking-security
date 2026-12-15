@@ -132,7 +132,7 @@ class TransactionService:
             longitude=transaction_data.longitude,
             transaction_timestamp=datetime.utcnow(),
             status="completed",
-            metadata=transaction_data.metadata,
+            metadata_json=transaction_data.metadata,
             idempotency_key=transaction_data.idempotency_key
         )
         

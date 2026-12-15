@@ -273,7 +273,7 @@ class RuleEngine:
         return triggered, evidence
     
     @classmethod
-    def_evaluate_device_rule(
+    def _evaluate_device_rule(
         cls,
         parameters: Dict[str, Any],
         transaction: Transaction,

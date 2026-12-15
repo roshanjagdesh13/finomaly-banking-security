@@ -190,7 +190,7 @@ class FraudAlert(BaseModel):
     detection_model_version = Column(String(50), nullable=True)
     
     # Additional metadata
-    metadata = Column(JSON, nullable=True)
+    metadata_json = Column("metadata", JSON, nullable=True)
     
     # Relationships
     transaction = relationship("Transaction", back_populates="fraud_alerts")
