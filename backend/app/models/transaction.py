@@ -86,7 +86,7 @@ class Transaction(BaseModel):
     fraud_checked_at = Column(DateTime, nullable=True)
     
     # Additional metadata (flexible JSON field)
-    metadata = Column(JSON, nullable=True)
+    metadata_json = Column("metadata", JSON, nullable=True)
     
     # Idempotency
     idempotency_key = Column(String(100), unique=True, nullable=True, index=True)

@@ -5,7 +5,7 @@ Pydantic models for transaction management
 from datetime import datetime
 from decimal import Decimal
 from typing import Optional, Dict, Any
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AliasChoices, BaseModel, Field, field_validator
 
 
 class TransactionCreate(BaseModel):
@@ -128,9 +128,7 @@ class TransactionDetailResponse(TransactionResponse):
     is_fraud: Optional[bool]
     fraud_checked: bool
     fraud_checked_at: Optional[datetime]
-    metadata: Optional[Dict[str, Any]]
-
-
+    metadata: Optional[Dict[str, Any]] = Field(validation_alias=AliasChoices("metadata_json", "metadata"))
 class TransactionListResponse(BaseModel):
     """Paginated transaction list response"""
     items: list[TransactionResponse]

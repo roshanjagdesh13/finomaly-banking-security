@@ -2,8 +2,8 @@
 Fraud Detection Repositories
 Database operations for fraud rules, alerts, and risk assessments
 """
-from typing import Optional, List
-from sqlalchemy import select, and_, desc
+from typing import Any, Dict, List, Optional
+from sqlalchemy import select, and_, desc, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.fraud import FraudRule, FraudAlert, RiskAssessment, FraudRuleExecution

@@ -2,7 +2,7 @@
 Machine Learning Model Management
 Tracks ML models, training runs, and evaluations
 """
-from sqlalchemy import Column, String, Integer, DateTime, Text, Boolean, JSON, Numeric
+from sqlalchemy import ForeignKey, Column, String, Integer, DateTime, Text, Boolean, JSON, Numeric
 from sqlalchemy.orm import relationship
 from datetime import datetime
 
@@ -71,7 +71,7 @@ class MLModel(BaseModel):
     last_used_at = Column(DateTime, nullable=True)
     
     # Additional metadata
-    metadata = Column(JSON, nullable=True)
+    metadata_json = Column("metadata", JSON, nullable=True)
     
     # Relationships
     evaluations = relationship(

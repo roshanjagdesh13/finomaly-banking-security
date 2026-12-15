@@ -66,7 +66,7 @@ class Investigation(BaseModel):
     escalation_reason = Column(Text, nullable=True)
     
     # Additional data
-    metadata = Column(JSON, nullable=True)
+    metadata_json = Column("metadata", JSON, nullable=True)
     
     # Relationships
     alert = relationship("FraudAlert", back_populates="investigations")
@@ -146,7 +146,7 @@ class InvestigationNote(BaseModel):
     
     # Additional data
     attachments = Column(JSON, nullable=True)
-    metadata = Column(JSON, nullable=True)
+    metadata_json = Column("metadata", JSON, nullable=True)
     
     # Relationships
     investigation = relationship("Investigation", back_populates="notes")
