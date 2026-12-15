@@ -15,8 +15,8 @@ from app.models.base import BaseModel
 user_roles = Table(
     'user_roles',
     BaseModel.metadata,
-    Column('user_id', Integer, ForeignKey('user.id', ondelete='CASCADE'), primary_key=True),
-    Column('role_id', Integer, ForeignKey('role.id', ondelete='CASCADE'), primary_key=True),
+    Column('user_id', Integer, ForeignKey('users.id', ondelete='CASCADE'), primary_key=True),
+    Column('role_id', Integer, ForeignKey('roles.id', ondelete='CASCADE'), primary_key=True),
     Column('assigned_at', DateTime, default=datetime.utcnow, nullable=False)
 )
 
@@ -24,8 +24,8 @@ user_roles = Table(
 role_permissions = Table(
     'role_permissions',
     BaseModel.metadata,
-    Column('role_id', Integer, ForeignKey('role.id', ondelete='CASCADE'), primary_key=True),
-    Column('permission_id', Integer, ForeignKey('permission.id', ondelete='CASCADE'), primary_key=True),
+    Column('role_id', Integer, ForeignKey('roles.id', ondelete='CASCADE'), primary_key=True),
+    Column('permission_id', Integer, ForeignKey('permissions.id', ondelete='CASCADE'), primary_key=True),
     Column('granted_at', DateTime, default=datetime.utcnow, nullable=False)
 )
 
