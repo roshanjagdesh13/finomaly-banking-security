@@ -4,41 +4,32 @@ SQLAlchemy 2.0 async setup with connection pooling
 """
 from typing import AsyncGenerator
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine, async_sessionmaker
+from sqlalchemy.engine import make_url
 from sqlalchemy.orm import declarative_base
-from sqlalchemy.pool import NullPool, QueuePool
+from sqlalchemy.pool import NullPool
 
 from app.core.config import settings
 
-# Convert postgresql:// to postgresql+asyncpg:// if using PostgreSQL
-if "postgresql://" in settings.DATABASE_URL:
-    DATABASE_URL = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
-else:
-    DATABASE_URL = settings.DATABASE_URL
+database_url = make_url(settings.DATABASE_URL)
+if database_url.drivername in {"postgresql", "postgres"}:
+    database_url = database_url.set(drivername="postgresql+asyncpg")
 
-# Determine if we're using SQLite
-is_sqlite = "sqlite" in DATABASE_URL.lower()
+engine_kwargs = {"echo": settings.DEBUG}
 
-# Create async engine with appropriate settings
-engine_kwargs = {
-    "echo": settings.DEBUG,
-    "future": True,
-}
-
-# Add pooling configuration only for non-SQLite databases
-if not is_sqlite:
-    engine_kwargs.update({
-        "pool_pre_ping": True,
-        "pool_size": settings.DATABASE_POOL_SIZE,
-        "max_overflow": settings.DATABASE_MAX_OVERFLOW,
-        "pool_timeout": settings.DATABASE_POOL_TIMEOUT,
-        "pool_recycle": settings.DATABASE_POOL_RECYCLE,
-        "poolclass": QueuePool if not settings.is_testing else NullPool,
-    })
-else:
-    # SQLite-specific configuration
+if database_url.get_backend_name() == "sqlite":
     engine_kwargs["connect_args"] = {"check_same_thread": False}
+elif settings.is_testing:
+    engine_kwargs["poolclass"] = NullPool
+else:
+    engine_kwargs.update(
+        pool_pre_ping=True,
+        pool_size=settings.DATABASE_POOL_SIZE,
+        max_overflow=settings.DATABASE_MAX_OVERFLOW,
+        pool_timeout=settings.DATABASE_POOL_TIMEOUT,
+        pool_recycle=settings.DATABASE_POOL_RECYCLE,
+    )
 
-engine = create_async_engine(DATABASE_URL, **engine_kwargs)
+engine = create_async_engine(database_url, **engine_kwargs)
 
 # Create async session factory
 async_session_maker = async_sessionmaker(
