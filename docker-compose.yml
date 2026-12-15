@@ -139,7 +139,7 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        NODE_VERSION: 18
+        NODE_VERSION: 24
     container_name: bankshield-frontend
     environment:
       - VITE_API_BASE_URL=http://localhost:8000
