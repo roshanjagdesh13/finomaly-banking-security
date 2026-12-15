@@ -697,3 +697,10 @@ For questions, issues, or feature requests, please open an issue on the project 
 **Finomaly** — Intelligent Banking Fraud Detection Platform
 
 *Built with ❤️ for secure financial transactions*
+
+
+### Loading an explicitly versioned model
+
+Training writes the scaler, ordered feature names, and selected models to `ML_MODEL_PATH`. Train into a staging directory with an unused version number. Copy the completed artifacts to the serving directory and set `ML_ARTIFACT_VERSION` to that version before starting the API. The API uses only files for the selected version. An unset selector preserves the existing `*_latest.joblib` lookup.
+
+Train or regenerate artifacts with the scikit-learn version used in serving, and evaluate the replacement model before deploying it. Load artifacts only from a trusted, controlled directory. This setting selects the API inference artifacts. It does not select artifacts for background feature importance or monitoring reports.

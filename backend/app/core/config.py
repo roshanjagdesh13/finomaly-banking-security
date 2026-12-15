@@ -62,6 +62,7 @@ class Settings(BaseSettings):
     
     # Machine Learning
     ML_MODEL_PATH: str = "ml/artifacts"
+    ML_ARTIFACT_VERSION: int | None = Field(default=None, ge=1)
     ML_MODELS_ENABLED: bool = True
     ML_MIN_TRAINING_SAMPLES: int = 1000
     ML_MODEL_CACHE_TTL: int = 3600
