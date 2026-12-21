@@ -20,6 +20,73 @@ from app.schemas.common import PaginatedResponse
 router = APIRouter()
 
 
+@router.get("/dashboard")
+async def get_monitoring_dashboard(
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Summarize persisted transactions and alerts in the last 24 hours."""
+    now = datetime.utcnow()
+    cutoff = now - timedelta(hours=24)
+    transaction_window = (
+        Transaction.transaction_timestamp >= cutoff,
+        Transaction.transaction_timestamp <= now,
+    )
+    alert_window = (
+        FraudAlert.alert_timestamp >= cutoff,
+        FraudAlert.alert_timestamp <= now,
+    )
+    totals = (await db.execute(
+        select(
+            func.count(Transaction.id),
+            func.count(case((Transaction.is_suspicious.is_(True), 1))),
+            func.count(case((Transaction.is_fraud.is_(True), 1))),
+            func.count(case((Transaction.fraud_checked.is_(True), 1))),
+        ).where(*transaction_window)
+    )).one()
+    distribution = (await db.execute(
+        select(Transaction.risk_level, func.count(Transaction.id))
+        .where(*transaction_window, Transaction.fraud_checked.is_(True))
+        .group_by(Transaction.risk_level)
+    )).all()
+    active_statuses = ("new", "under_investigation", "escalated")
+    open_alerts = await db.scalar(
+        select(func.count(FraudAlert.id))
+        .where(*alert_window, FraudAlert.status.in_(active_statuses))
+    )
+    recent = (await db.execute(
+        select(FraudAlert, Transaction.transaction_id, Transaction.amount, Transaction.currency)
+        .join(Transaction, Transaction.id == FraudAlert.transaction_id)
+        .where(*alert_window, FraudAlert.severity.in_(("high", "critical")))
+        .order_by(FraudAlert.alert_timestamp.desc(), FraudAlert.id.desc())
+        .limit(6)
+    )).all()
+    return {
+        "timeframe_hours": 24,
+        "generated_at": now.isoformat(timespec="seconds") + "Z",
+        "transactions": totals[0],
+        "flagged": totals[1],
+        "confirmed_fraud": totals[2],
+        "assessed": totals[3],
+        "open_alerts": open_alerts,
+        "risk_distribution": dict(distribution),
+        "recent_alerts": [
+            {
+                "id": alert.alert_id,
+                "transaction_reference": reference,
+                "title": alert.title,
+                "amount": str(amount),
+                "currency": currency,
+                "risk_score": alert.risk_score,
+                "severity": alert.severity,
+                "status": alert.status,
+                "timestamp": alert.alert_timestamp.isoformat() + "Z",
+            }
+            for alert, reference, amount, currency in recent
+        ],
+    }
+
+
 @router.get("/overview")
 async def get_dashboard_overview(
     timeframe: int = Query(24, description="Timeframe in hours"),

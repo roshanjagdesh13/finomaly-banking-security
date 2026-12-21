@@ -4,7 +4,7 @@ REST API for transaction management
 """
 from decimal import Decimal
 from typing import List
-from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,11 +30,10 @@ router = APIRouter()
     response_model=TransactionResponse,
     status_code=status.HTTP_201_CREATED,
     summary="Create Transaction",
-    description="Submit a new transaction for processing and fraud detection"
+    description="Persist a transaction and apply the configured amount policy when applicable"
 )
 async def create_transaction(
     transaction: TransactionCreate,
-    background_tasks: BackgroundTasks,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user)
 ):
@@ -47,7 +46,7 @@ async def create_transaction(
     - **transaction_type**: Type of transaction
     - **idempotency_key**: Optional key to prevent duplicate processing
     
-    The transaction will be automatically evaluated for fraud risk.
+    A new record remains unassessed when no amount policy applies.
     """
     service = TransactionService(db)
     
@@ -56,9 +55,6 @@ async def create_transaction(
         transaction_data=transaction,
         user_id=current_user.id
     )
-    
-    # Schedule fraud detection in background
-    # background_tasks.add_task(run_fraud_detection, created_transaction.id)
     
     return created_transaction
 
@@ -195,16 +191,12 @@ async def get_transaction_risk(
     
     Returns:
     - Risk score and level
-    - Detection reasons
-    - Triggered rules
-    - ML predictions
-    - Behavioral signals
+    - Whether an assessment has been recorded
+    - Assessment timestamp
     """
     service = TransactionService(db)
     transaction = await service.get_transaction(transaction_id)
     
-    # This would include risk assessment details
-    # For now, return basic risk info
     return {
         "transaction_id": transaction.id,
         "risk_score": transaction.risk_score,

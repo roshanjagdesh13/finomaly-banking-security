@@ -167,3 +167,7 @@ $RECYCLE.BIN/
 
 # Sentry
 .sentryclirc
+
+# Local Finomaly reviewer data
+.finomaly-local/
+.venv/
