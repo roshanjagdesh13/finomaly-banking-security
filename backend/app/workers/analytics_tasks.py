@@ -38,7 +38,7 @@ def generate_daily_fraud_report():
                     func.count(Transaction.transaction_id).label('total'),
                     func.sum(Transaction.amount).label('total_amount'),
                     func.count(
-                        func.nullif(Transaction.is_fraudulent, False)
+                        func.nullif(Transaction.is_fraud, False)
                     ).label('fraud_count')
                 ).where(
                     and_(
@@ -203,7 +203,7 @@ def calculate_fraud_trends(days: int = 30):
                     func.date_trunc('day', Transaction.transaction_timestamp).label('date'),
                     func.count(Transaction.transaction_id).label('total'),
                     func.count(
-                        func.nullif(Transaction.is_fraudulent, False)
+                        func.nullif(Transaction.is_fraud, False)
                     ).label('fraud_count')
                 ).where(
                     Transaction.transaction_timestamp >= cutoff_date
@@ -306,7 +306,7 @@ def export_compliance_report(start_date: str, end_date: str, format: str = 'json
                         'id': t.transaction_id,
                         'amount': float(t.amount),
                         'timestamp': t.transaction_timestamp.isoformat(),
-                        'is_fraudulent': t.is_fraudulent
+                        'is_fraudulent': t.is_fraud
                     }
                     for t in txn_list
                 ],

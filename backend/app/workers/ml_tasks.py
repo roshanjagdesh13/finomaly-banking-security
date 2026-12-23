@@ -164,6 +164,7 @@ def batch_predict_fraud(transaction_ids: list):
     async def _process():
         from app.core.database import async_session_maker
         from app.ml.inference import MLInferenceService
+        from app.ml.model_features import model_features
         from sqlalchemy import select
         from app.models.transaction import Transaction
         
@@ -178,20 +179,16 @@ def batch_predict_fraud(transaction_ids: list):
                 transaction = result.scalar_one_or_none()
                 
                 if transaction:
-                    # Prepare features (simplified)
-                    features = {
-                        'amount': transaction.amount,
-                        'hour_of_day': transaction.transaction_timestamp.hour,
-                        'day_of_week': transaction.transaction_timestamp.weekday(),
-                        # ... would include all features
-                    }
-                    
                     try:
-                        prediction = ml_service.predict_fraud(features)
-                        results.append({
-                            'transaction_id': txn_id,
-                            'prediction': prediction
-                        })
+                        if not settings.ML_MODELS_ENABLED or not ml_service.is_available():
+                            results.append({"transaction_id": txn_id, "status": "not_assessed"})
+                        else:
+                            prediction = ml_service.predict_fraud(model_features(transaction))
+                            results.append({
+                                "transaction_id": txn_id,
+                                "status": "assessed" if prediction is not None else "not_assessed",
+                                "prediction": prediction
+                            })
                     except Exception as e:
                         results.append({
                             'transaction_id': txn_id,
@@ -199,7 +196,7 @@ def batch_predict_fraud(transaction_ids: list):
                         })
             
             return {
-                'status': 'success',
+                'status': 'success' if results and all(r.get('status') == 'assessed' for r in results) else 'incomplete',
                 'predictions': results,
                 'total_processed': len(results),
                 'timestamp': datetime.utcnow().isoformat()

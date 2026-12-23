@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 sys.path.insert(0, str(Path(__file__).parent.parent.parent.parent / "ml"))
 
 from ml.feature_engineering.transaction_features import TransactionFeatureEngineer
+from app.ml.model_features import model_features
 
 from app.models.transaction import Transaction, TransactionFeature
 from app.models.fraud import FraudRule, FraudAlert, RiskAssessment, FraudRuleExecution
@@ -181,6 +182,7 @@ class FraudDetectionService:
             historical_data=context
         )
         
+        features.update(model_features(transaction))
         return features
     
     async def _store_features(self, transaction_id: int, features: Dict[str, Any]) -> None:

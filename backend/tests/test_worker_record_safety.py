@@ -24,6 +24,8 @@ from app.models.transaction import Transaction
 from app.schemas.transaction import TransactionCreate
 from app.services.transaction_service import TransactionService
 from app.workers.fraud_tasks import process_transaction_fraud_check
+from app.workers.ml_tasks import batch_predict_fraud
+from app.workers.analytics_tasks import generate_daily_fraud_report
 
 async def seed():
     await init_db()
@@ -47,6 +49,12 @@ if process_transaction_fraud_check('foreign')['status'] != 'not_assessed':
     raise AssertionError('Missing model was falsely treated as an evaluation')
 if process_transaction_fraud_check('rule')['status'] != 'already_assessed':
     raise AssertionError('Rule result was not preserved')
+batch = batch_predict_fraud(["foreign", "rule"])
+if batch["status"] != "incomplete" or [r["status"] for r in batch["predictions"]] != ["not_assessed", "not_assessed"]:
+    raise AssertionError("Batch runner falsely claimed unavailable predictions")
+daily = generate_daily_fraud_report()
+if daily["transactions"]["total"] != 0:
+    raise AssertionError("Previous-day report incorrectly includes today's records")
 asyncio.run(check())
 """
             result = subprocess.run([sys.executable, "-c", code], cwd=backend,

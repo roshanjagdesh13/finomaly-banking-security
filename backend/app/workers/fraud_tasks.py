@@ -275,7 +275,7 @@ def update_fraud_statistics(timeframe_hours: int = 24):
                 select(
                     func.count(Transaction.transaction_id).label('total'),
                     func.count(
-                        func.nullif(Transaction.is_fraudulent, False)
+                        func.nullif(Transaction.is_fraud, False)
                     ).label('fraud_count'),
                     func.sum(Transaction.amount).label('total_amount'),
                     func.avg(Transaction.amount).label('avg_amount')

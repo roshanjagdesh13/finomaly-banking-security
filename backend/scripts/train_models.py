@@ -14,7 +14,6 @@ import numpy as np
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier, IsolationForest
 from sklearn.preprocessing import StandardScaler
-from sklearn.model_selection import train_test_split
 from sklearn.metrics import (
     classification_report,
     confusion_matrix,
@@ -30,8 +29,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
 
 from app.core.config import settings
-from app.models.transaction import Transaction, TransactionFeature
-from app.ml.feature_engineering.transaction_features import TransactionFeatureEngineer
+from app.models.transaction import Transaction
+from app.ml.model_features import model_features
 
 
 class MLModelTrainer:
@@ -40,19 +39,18 @@ class MLModelTrainer:
     def __init__(self, output_dir: str = "ml/artifacts"):
         self.output_dir = Path(output_dir)
         self.output_dir.mkdir(parents=True, exist_ok=True)
-        self.feature_engineer = TransactionFeatureEngineer()
         
     async def load_training_data(self, session: AsyncSession, min_date: datetime = None) -> pd.DataFrame:
         """Load transaction data from database"""
         print("📥 Loading transaction data...")
         
         # Build query
-        query = select(Transaction)
+        query = select(Transaction).where(Transaction.is_fraud.is_not(None), ~Transaction.transaction_id.startswith("synthetic-")).order_by(Transaction.transaction_timestamp, Transaction.id)
         if min_date:
             query = query.where(Transaction.transaction_timestamp >= min_date)
         
         result = await session.execute(query)
-        transactions = result.scalars().all()
+        transactions = [txn for txn in result.scalars().all() if not (txn.metadata_json or {}).get("synthetic")]
         
         if len(transactions) < settings.ML_MIN_TRAINING_SAMPLES:
             raise ValueError(
@@ -62,81 +60,21 @@ class MLModelTrainer:
         
         print(f"✓ Loaded {len(transactions)} transactions")
         
-        # Convert to DataFrame
-        data = []
-        for txn in transactions:
-            data.append({
-                'transaction_id': txn.transaction_id,
-                'amount': txn.amount,
-                'transaction_type': txn.transaction_type,
-                'merchant_category': txn.merchant_category,
-                'card_present': txn.card_present,
-                'location_country': txn.location_country,
-                'transaction_timestamp': txn.transaction_timestamp,
-                'is_fraudulent': txn.is_fraudulent or False,
-            })
-        
+        data = [
+            {**model_features(txn), "is_fraudulent": bool(txn.is_fraud),
+             "transaction_timestamp": txn.transaction_timestamp}
+            for txn in transactions
+        ]
         df = pd.DataFrame(data)
-        print(f"  Fraud cases: {df['is_fraudulent'].sum()} ({df['is_fraudulent'].mean()*100:.2f}%)")
-        
+        if df["is_fraudulent"].nunique() != 2:
+            raise ValueError("Confirmed legitimate and confirmed fraud labels are both required.")
         return df
-    
+
     async def engineer_features(self, df: pd.DataFrame, session: AsyncSession) -> pd.DataFrame:
-        """Engineer features for model training"""
-        print("🔧 Engineering features...")
-        
-        feature_list = []
-        
-        for idx, row in df.iterrows():
-            # Create mock transaction dict for feature engineering
-            transaction_dict = {
-                'transaction_id': row['transaction_id'],
-                'amount': row['amount'],
-                'transaction_type': row['transaction_type'],
-                'merchant_category': row['merchant_category'],
-                'transaction_timestamp': row['transaction_timestamp'],
-                'card_present': row['card_present'],
-                'location_country': row['location_country'],
-            }
-            
-            # Engineer features (simplified for training)
-            features = {
-                # Temporal features
-                'hour_of_day': row['transaction_timestamp'].hour,
-                'day_of_week': row['transaction_timestamp'].weekday(),
-                'is_weekend': 1 if row['transaction_timestamp'].weekday() >= 5 else 0,
-                
-                # Amount features
-                'amount': row['amount'],
-                'amount_log': np.log1p(row['amount']),
-                
-                # Transaction type (one-hot encoded)
-                'type_purchase': 1 if row['transaction_type'] == 'purchase' else 0,
-                'type_withdrawal': 1 if row['transaction_type'] == 'withdrawal' else 0,
-                'type_transfer': 1 if row['transaction_type'] == 'transfer' else 0,
-                
-                # Merchant category (one-hot encoded)
-                'category_retail': 1 if row['merchant_category'] == 'retail' else 0,
-                'category_online': 1 if row['merchant_category'] == 'online' else 0,
-                'category_travel': 1 if row['merchant_category'] == 'travel' else 0,
-                
-                # Card presence
-                'card_present': 1 if row['card_present'] else 0,
-                
-                # Target
-                'is_fraudulent': row['is_fraudulent'],
-            }
-            
-            feature_list.append(features)
-            
-            if (idx + 1) % 1000 == 0:
-                print(f"  Processed {idx + 1} transactions...")
-        
-        features_df = pd.DataFrame(feature_list)
-        print(f"✓ Engineered {len(features_df.columns) - 1} features")
-        
-        return features_df
-    
+        # The query and the shared model feature contract already produced the
+        # exact columns used at scoring time.
+        return df.copy()
+
     def train_fraud_classifier(self, X_train, X_test, y_train, y_test):
         """Train Random Forest fraud classifier"""
         print("\n🌲 Training Random Forest Classifier...")
@@ -279,13 +217,17 @@ async def train_models(lookback_days: int = 90, model_type: str = 'all', version
             
             # Prepare train/test split
             print("\n📊 Preparing train/test split...")
-            X = features_df.drop('is_fraudulent', axis=1)
-            y = features_df['is_fraudulent']
-            
-            X_train, X_test, y_train, y_test = train_test_split(
-                X, y, test_size=0.2, random_state=42, stratify=y
-            )
-            
+            X = features_df.drop(columns=["is_fraudulent", "transaction_timestamp"])
+            y = features_df["is_fraudulent"]
+            cutoff = int(len(X) * 0.8)
+            X_train, X_test = X.iloc[:cutoff], X.iloc[cutoff:]
+            y_train, y_test = y.iloc[:cutoff], y.iloc[cutoff:]
+            if y_train.nunique() != 2 or y_test.nunique() != 2:
+                raise ValueError("Chronological training and validation sets must each contain both confirmed labels.")
+            if any(trainer.output_dir.glob(f"*_v{version}.*")):
+                raise ValueError("Artifact version already exists; choose a new version without overwriting it.")
+            trained_through = df["transaction_timestamp"].max().isoformat()
+
             print(f"✓ Train set: {len(X_train)} samples")
             print(f"✓ Test set: {len(X_test)} samples")
             
@@ -318,6 +260,11 @@ async def train_models(lookback_days: int = 90, model_type: str = 'all', version
                 )
                 trainer.save_model(anomaly_detector, 'anomaly_detector', anomaly_metrics, version)
             
+            manifest = {"version": version, "training_data_through": trained_through,
+                        "feature_names": X_train.columns.tolist(),
+                        "offline_validation_only": True}
+            (trainer.output_dir / f"training_manifest_v{version}.json").write_text(
+                json.dumps(manifest, indent=2))
             print("\n" + "=" * 60)
             print("✅ Model training completed successfully!")
             print("=" * 60)

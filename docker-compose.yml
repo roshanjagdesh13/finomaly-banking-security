@@ -57,7 +57,7 @@ services:
       - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY}
       - ENVIRONMENT=${ENVIRONMENT:-development}
       - DEBUG=${DEBUG:-True}
-      - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
+      - 'CORS_ORIGINS=${CORS_ORIGINS:-["http://localhost:3000","http://127.0.0.1:3000"]}'
       - ML_MODEL_PATH=/app/ml/artifacts
     volumes:
       - ./backend:/app

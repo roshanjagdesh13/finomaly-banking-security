@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sess
 
 from app.core.config import settings
 from app.models.transaction import Transaction
+from app.ml.model_features import model_features
 
 
 class ModelEvaluator:
@@ -185,43 +186,22 @@ class ModelEvaluator:
         print(f"\n✓ Saved evaluation report to {output_path}")
 
 
-async def load_test_data(session: AsyncSession, lookback_days: int = 90):
-    """Load test data from database"""
-    print("📥 Loading test data...")
-    
+async def load_test_data(session: AsyncSession, lookback_days: int, trained_through: datetime):
     min_date = datetime.now() - timedelta(days=lookback_days)
-    query = select(Transaction).where(Transaction.transaction_timestamp >= min_date)
-    
-    result = await session.execute(query)
-    transactions = result.scalars().all()
-    
-    print(f"✓ Loaded {len(transactions)} transactions")
-    
-    # Convert to features (simplified)
-    data = []
-    for txn in transactions:
-        features = {
-            'hour_of_day': txn.transaction_timestamp.hour,
-            'day_of_week': txn.transaction_timestamp.weekday(),
-            'is_weekend': 1 if txn.transaction_timestamp.weekday() >= 5 else 0,
-            'amount': txn.amount,
-            'amount_log': np.log1p(txn.amount),
-            'type_purchase': 1 if txn.transaction_type == 'purchase' else 0,
-            'type_withdrawal': 1 if txn.transaction_type == 'withdrawal' else 0,
-            'type_transfer': 1 if txn.transaction_type == 'transfer' else 0,
-            'category_retail': 1 if txn.merchant_category == 'retail' else 0,
-            'category_online': 1 if txn.merchant_category == 'online' else 0,
-            'category_travel': 1 if txn.merchant_category == 'travel' else 0,
-            'card_present': 1 if txn.card_present else 0,
-            'is_fraudulent': txn.is_fraudulent or False,
-        }
-        data.append(features)
-    
-    df = pd.DataFrame(data)
-    X = df.drop('is_fraudulent', axis=1)
-    y = df['is_fraudulent']
-    
-    return X, y
+    query = select(Transaction).where(
+        Transaction.transaction_timestamp >= min_date,
+        Transaction.transaction_timestamp > trained_through,
+        Transaction.is_fraud.is_not(None),
+        ~Transaction.transaction_id.startswith("synthetic-"),
+    ).order_by(Transaction.transaction_timestamp, Transaction.id)
+    transactions = [txn for txn in (await session.scalars(query)).all() if not (txn.metadata_json or {}).get("synthetic")]
+    if not transactions:
+        raise ValueError("No labeled evaluation transactions after the training cutoff.")
+    df = pd.DataFrame([{**model_features(txn), "is_fraudulent": bool(txn.is_fraud)}
+                       for txn in transactions])
+    if df["is_fraudulent"].nunique() != 2:
+        raise ValueError("Independent evaluation requires both confirmed outcome labels.")
+    return df.drop(columns=["is_fraudulent"]), df["is_fraudulent"]
 
 
 async def evaluate_models(version: int = 1, lookback_days: int = 90):
@@ -243,12 +223,19 @@ async def evaluate_models(version: int = 1, lookback_days: int = 90):
         expire_on_commit=False,
     )
     
-    evaluator = ModelEvaluator()
+    evaluator = ModelEvaluator(settings.ML_MODEL_PATH)
     
     try:
         async with async_session_factory() as session:
             # Load test data
-            X_test, y_test = await load_test_data(session, lookback_days)
+            manifest_path = evaluator.model_dir / f"training_manifest_v{version}.json"
+            if not manifest_path.is_file():
+                raise ValueError("Missing training manifest; independent evaluation cannot be established.")
+            manifest = json.loads(manifest_path.read_text())
+            trained_through = datetime.fromisoformat(manifest["training_data_through"])
+            X_test, y_test = await load_test_data(session, lookback_days, trained_through)
+            if X_test.columns.tolist() != manifest["feature_names"]:
+                raise ValueError("Feature schema mismatch with trained model.")
             
             print(f"Test set size: {len(X_test)}")
             print(f"Fraud cases: {y_test.sum()} ({y_test.sum()/len(y_test)*100:.2f}%)")
