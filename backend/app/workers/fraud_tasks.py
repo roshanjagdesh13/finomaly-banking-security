@@ -10,7 +10,7 @@ from celery import Task
 from sqlalchemy import select, and_
 
 from app.workers.celery_app import celery_app
-from app.core.database import async_session_maker
+from app.core.database import async_session_maker, close_db
 from app.core.config import settings
 from app.ml.inference import ml_inference_service
 from app.models.transaction import Transaction
@@ -79,7 +79,15 @@ def process_transaction_fraud_check(self, transaction_id: str):
             
             return result
     
-    return asyncio.run(_process())
+    async def run_and_dispose():
+        try:
+            return await _process()
+        finally:
+            # This Celery entry point owns a fresh event loop per task. Dispose
+            # idle asyncpg connections before that loop closes.
+            await close_db()
+
+    return asyncio.run(run_and_dispose())
 
 
 @celery_app.task(name='app.workers.fraud_tasks.batch_fraud_detection')

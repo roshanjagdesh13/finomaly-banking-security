@@ -1,0 +1,110 @@
+name: Isolated release integration
+on:
+  push:
+    branches: [main, "qa/finomaly-*"]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  postgres-backup-and-broker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      SECRET_KEY: test-only-isolated-release-fixture-key-not-production
+      DATABASE_URL: postgresql://finomaly:ci-only@127.0.0.1:5432/finomaly
+      FINOMALY_TEST_POSTGRES: "1"
+      FINOMALY_TEST_PASSWORD: test-only-Admin-Password1!
+      DEBUG: "false"
+      ML_MODELS_ENABLED: "false"
+      RULES_ENGINE_ENABLED: "true"
+      REVIEW_AMOUNT_THRESHOLD: "500"
+      REVIEW_AMOUNT_CURRENCY: USD
+      PYTHONPATH: ../
+      ML_MODEL_PATH: ../ml/artifacts
+      REDIS_URL: redis://127.0.0.1:6379/0
+      CELERY_BROKER_URL: redis://127.0.0.1:6379/1
+      CELERY_RESULT_BACKEND: redis://127.0.0.1:6379/2
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: finomaly
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: finomaly
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U finomaly -d finomaly"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: backend/requirements/base.txt
+      - run: python -m pip install -r requirements/base.txt
+      - run: alembic upgrade head
+      - run: python scripts/isolated_release_smoke.py seed
+      - name: Verify actual broker and worker
+        run: |
+          set -euo pipefail
+          celery -A app.workers.celery_app worker --pool=solo --concurrency=1 --queues=fraud_detection --loglevel=WARNING > /tmp/finomaly-worker.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; cat /tmp/finomaly-worker.log' EXIT
+          for i in $(seq 1 20); do
+            if celery -A app.workers.celery_app inspect ping --timeout=2 | grep -q pong; then break; fi
+            kill -0 "$pid"
+          done
+          python scripts/isolated_release_smoke.py broker
+      - name: Dump and restore actual synthetic database
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          set -euo pipefail
+          docker exec "$PG_CONTAINER" pg_dump -U finomaly -Fc finomaly > /tmp/finomaly-ci.dump
+          test -s /tmp/finomaly-ci.dump
+          docker exec "$PG_CONTAINER" createdb -U finomaly finomaly_restore
+          docker exec -i "$PG_CONTAINER" pg_restore -U finomaly -d finomaly_restore --exit-on-error < /tmp/finomaly-ci.dump
+          DATABASE_URL=postgresql://finomaly:ci-only@127.0.0.1:5432/finomaly_restore python scripts/isolated_release_smoke.py verify
+          DATABASE_URL=postgresql://finomaly:ci-only@127.0.0.1:5432/finomaly_restore alembic check
+          rm /tmp/finomaly-ci.dump
+  compose-development-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    env:
+      POSTGRES_PASSWORD: ci-only-compose-password
+      SECRET_KEY: test-only-isolated-compose-fixture-key
+      DEBUG: "false"
+      ENVIRONMENT: development
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker compose up --build --wait --wait-timeout 180 postgres redis backend worker frontend
+      - name: Exercise real service health and worker
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:3000/ >/dev/null
+          curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/health/detailed > /tmp/finomaly-health.json
+          jq -e '.services.database.status == "healthy" and .services.redis.status == "healthy" and .services.ml_models.status == "degraded"' /tmp/finomaly-health.json
+          docker compose exec -T backend alembic check
+          docker compose exec -T worker celery -A app.workers.celery_app inspect ping --timeout=10 | grep -q pong
+      - name: Cleanup isolated containers and volumes
+        if: always()
+        run: |
+          docker compose ps
+          docker compose logs --tail=50 backend worker frontend
+          docker compose down --volumes --remove-orphans

@@ -106,7 +106,7 @@ services:
     networks:
       - bankshield-network
     restart: unless-stopped
-    command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=4
+    command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=4 --queues=fraud_detection,ml_processing,notifications,analytics,celery
 
   # Celery Beat Scheduler
   beat:
