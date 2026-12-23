@@ -107,6 +107,14 @@ services:
       - bankshield-network
     restart: unless-stopped
     command: celery -A app.workers.celery_app worker --loglevel=info --concurrency=4 --queues=fraud_detection,ml_processing,notifications,analytics,celery
+    # The worker does not run a web server; probe it through Celery's
+    # actual broker-backed control channel instead of the API's HTTP probe.
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.workers.celery_app inspect ping --timeout=5 --destination celery@$$HOSTNAME | grep -q pong"]
+      interval: 15s
+      timeout: 10s
+      start_period: 30s
+      retries: 5
 
   # Celery Beat Scheduler
   beat:
