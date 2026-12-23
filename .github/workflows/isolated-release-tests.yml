@@ -102,7 +102,11 @@ jobs:
           jq -e '.services.database.status == "healthy" and .services.redis.status == "healthy" and .services.ml_models.status == "degraded"' /tmp/finomaly-health.json
           docker compose exec -T backend alembic check
           # The same explicit worker node used by the container health probe.
-          docker compose exec -T worker sh -c 'celery -A app.workers.celery_app inspect ping --timeout=10 --destination "celery@$HOSTNAME"' | grep -q pong
+          # Capture all stdout before asserting; grep -q with pipefail
+          # can close Celery's stdout early and make a successful ping fail.
+          docker compose exec -T worker sh -c 'celery -A app.workers.celery_app inspect ping --timeout=10 --destination "celery@$HOSTNAME"' > /tmp/finomaly-compose-ping.txt
+          cat /tmp/finomaly-compose-ping.txt
+          grep -F pong /tmp/finomaly-compose-ping.txt
           # Exercise a genuine task against a disposable Compose transaction,
           # not only a control-channel liveness check.
           docker compose exec -T backend python - <<'PY'
