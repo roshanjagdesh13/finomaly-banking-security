@@ -101,7 +101,37 @@ jobs:
           curl -fsS --retry 12 --retry-connrefused --retry-delay 2 http://127.0.0.1:8000/health/detailed > /tmp/finomaly-health.json
           jq -e '.services.database.status == "healthy" and .services.redis.status == "healthy" and .services.ml_models.status == "degraded"' /tmp/finomaly-health.json
           docker compose exec -T backend alembic check
-          docker compose exec -T worker celery -A app.workers.celery_app inspect ping --timeout=10 | grep -q pong
+          # The same explicit worker node used by the container health probe.
+          docker compose exec -T worker sh -c 'celery -A app.workers.celery_app inspect ping --timeout=10 --destination "celery@$HOSTNAME"' | grep -q pong
+          # Exercise a genuine task against a disposable Compose transaction,
+          # not only a control-channel liveness check.
+          docker compose exec -T backend python - <<'PY'
+          import asyncio
+          from app.core.database import async_session_maker, close_db
+          from app.services.transaction_service import TransactionService
+          from app.schemas.transaction import TransactionCreate
+          async def seed():
+              async with async_session_maker() as session:
+                  await TransactionService(session).create_transaction(TransactionCreate(
+                      transaction_id="synthetic-compose-worker", amount="15.00",
+                      currency="USD", transaction_type="deposit"))
+                  await session.commit()
+              await close_db()
+          asyncio.run(seed())
+          PY
+          docker compose exec -T worker python - <<'PY'
+          from app.workers.celery_app import celery_app
+          from app.workers.fraud_tasks import process_transaction_fraud_check
+          if celery_app.conf.task_always_eager:
+              raise AssertionError("Not a real broker task")
+          task = process_transaction_fraud_check.apply_async(
+              args=["synthetic-compose-worker"], queue="fraud_detection")
+          result = task.get(timeout=45)
+          if result.get("status") != "not_assessed":
+              raise AssertionError(result)
+          task.forget()
+          print("PASS: actual containerized worker processed synthetic DB transaction via Redis.")
+          PY
       - name: Cleanup isolated containers and volumes
         if: always()
         run: |
