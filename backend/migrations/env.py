@@ -18,8 +18,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 
 from app.core.config import settings
 from app.core.database import Base
-# Import all models here to ensure they're registered with Base.metadata
-# from app.models import user, transaction, fraud_rule, etc.
+import app.models  # register all mapped tables before comparison
 
 # this is the Alembic Config object
 config = context.config
@@ -31,7 +30,7 @@ if config.config_file_name is not None:
 # Set sqlalchemy.url from settings
 config.set_main_option(
     "sqlalchemy.url",
-    settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
+    settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://").replace("%", "%%")
 )
 
 # Add your model's MetaData object here for 'autogenerate' support

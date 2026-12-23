@@ -1,4 +1,6 @@
 import { Outlet, Link, useLocation } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { api } from '@/services/api'
 import { useAuth } from '@/contexts/AuthContext'
 import { Button } from '@/components/ui/button'
 import {
@@ -17,8 +19,6 @@ import {
   LogOut,
   User,
   ChevronDown,
-  Bell,
-  Settings,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -32,9 +32,26 @@ const navigation = [
 export function MainLayout() {
   const { user, logout } = useAuth()
   const location = useLocation()
+  const health = useQuery({
+    queryKey: ['api-health'],
+    queryFn: async ({ signal }) => {
+      const { data } = await api.get<{ status: string; version: string }>('/health', {
+        signal,
+        timeout: 4000,
+      })
+      if (data.status !== 'healthy' || typeof data.version !== 'string') {
+        throw new Error('Unexpected API health response')
+      }
+      return data
+    },
+    refetchInterval: 30_000,
+    retry: false,
+  })
+  const status = health.isError ? 'API check failed' : health.isPending ? 'Checking API' : 'API reachable'
+
 
   return (
-    <div className="min-h-screen bg-background">
+    <div className="flex min-h-screen flex-col bg-background">
       {/* Top Navigation Bar - Realistic fintech design */}
       <header className="sticky top-0 z-50 w-full border-b border-border bg-card/95 backdrop-blur supports-[backdrop-filter]:bg-card/80">
         <div className="flex h-14 items-center px-4 lg:px-6">
@@ -84,18 +101,6 @@ export function MainLayout() {
 
           {/* Right side actions */}
           <div className="ml-auto flex items-center gap-2">
-            {/* Notification Bell */}
-            <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-              <Bell className="h-4 w-4" />
-              <span className="sr-only">Notifications</span>
-            </Button>
-
-            {/* Settings */}
-            <Button variant="ghost" size="sm" className="h-8 w-8 p-0">
-              <Settings className="h-4 w-4" />
-              <span className="sr-only">Settings</span>
-            </Button>
-
             {/* User Menu */}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
@@ -121,7 +126,7 @@ export function MainLayout() {
                     </p>
                     <p className="text-xs text-muted-foreground">{user?.email}</p>
                     <p className="text-xs text-muted-foreground capitalize mt-1">
-                      {user?.role}
+                      {user?.roles.map(role => role.name).join(', ') || 'Signed in'}
                     </p>
                   </div>
                 </DropdownMenuLabel>
@@ -134,31 +139,34 @@ export function MainLayout() {
             </DropdownMenu>
           </div>
         </div>
+        <nav aria-label="Workspace" className="flex gap-3 overflow-x-auto border-t px-4 py-2 text-sm md:hidden">
+          {navigation.map(({ name, href }) => (
+            <Link
+              key={href}
+              to={href}
+              aria-current={location.pathname.startsWith(href) ? 'page' : undefined}
+              className={cn('shrink-0 rounded px-2 py-1', location.pathname.startsWith(href) && 'bg-accent')}
+            >
+              {name}
+            </Link>
+          ))}
+        </nav>
       </header>
 
       {/* Main content area */}
-      <main className="container max-w-[1600px] mx-auto p-4 lg:p-6">
+      <main className="container mx-auto max-w-[1600px] flex-1 p-4 lg:p-6">
         <Outlet />
       </main>
 
-      {/* Bottom status bar - professional touch */}
-      <div className="fixed bottom-0 left-0 right-0 border-t border-border bg-card/95 backdrop-blur px-4 py-2">
-        <div className="container max-w-[1600px] mx-auto flex items-center justify-between text-xs text-muted-foreground">
-          <div className="flex items-center gap-4">
-            <div className="flex items-center gap-1.5">
-              <div className="h-1.5 w-1.5 rounded-full bg-green-500 animate-pulse" />
-              <span>System Online</span>
-            </div>
-            <span>•</span>
-            <span>API v1.0.0</span>
-          </div>
-          <div className="hidden sm:flex items-center gap-4">
-            <span>Last sync: Just now</span>
-            <span>•</span>
-            <span>{new Date().toLocaleTimeString()}</span>
-          </div>
+      <footer className="border-t border-border bg-card px-4 py-2 text-xs text-muted-foreground">
+        <div className="container mx-auto flex max-w-[1600px] flex-wrap items-center gap-x-4 gap-y-1" role="status">
+          <span>{status}</span>
+          {!health.isError && health.data && <span>API v{health.data.version}</span>}
+          {health.dataUpdatedAt > 0 && (
+            <span>Last successful API check: {new Date(health.dataUpdatedAt).toLocaleTimeString()}</span>
+          )}
         </div>
-      </div>
+      </footer>
     </div>
   )
 }

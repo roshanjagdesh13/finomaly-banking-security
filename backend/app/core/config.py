@@ -2,8 +2,9 @@
 Application Configuration
 Centralized configuration management using Pydantic Settings
 """
-from typing import List, Optional
-from pydantic import Field, field_validator, PostgresDsn
+from decimal import Decimal
+from typing import Annotated, List, Optional
+from pydantic import Field, field_validator, model_validator, PostgresDsn
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -77,6 +78,16 @@ class Settings(BaseSettings):
     ML_MIN_RECALL: float = 0.75
     ML_MIN_F1_SCORE: float = 0.72
     
+    # Opt-in, single-currency monitoring policy for newly ingested transactions.
+    REVIEW_AMOUNT_THRESHOLD: Annotated[Decimal, Field(gt=0, max_digits=15, decimal_places=2)] | None = None
+    REVIEW_AMOUNT_CURRENCY: Annotated[str, Field(pattern=r"^[A-Z]{3}$")] | None = None
+
+    @model_validator(mode="after")
+    def validate_amount_policy(self):
+        if (self.REVIEW_AMOUNT_THRESHOLD is None) != (self.REVIEW_AMOUNT_CURRENCY is None):
+            raise ValueError("Set both REVIEW_AMOUNT_THRESHOLD and REVIEW_AMOUNT_CURRENCY, or neither")
+        return self
+
     # Fraud Detection - Risk Scoring
     RISK_THRESHOLD_LOW: int = 25
     RISK_THRESHOLD_MODERATE: int = 50

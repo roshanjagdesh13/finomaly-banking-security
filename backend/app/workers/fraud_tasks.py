@@ -11,6 +11,8 @@ from sqlalchemy import select, and_
 
 from app.workers.celery_app import celery_app
 from app.core.database import async_session_maker
+from app.core.config import settings
+from app.ml.inference import ml_inference_service
 from app.models.transaction import Transaction
 from app.models.fraud import FraudAlert, RiskAssessment
 from app.fraud_detection.fraud_service import FraudDetectionService
@@ -52,21 +54,21 @@ def process_transaction_fraud_check(self, transaction_id: str):
             if not transaction:
                 return {'error': 'Transaction not found'}
             
-            # Run fraud detection
+            # Do not overwrite a recorded amount-policy result or report a
+            # reassuring risk score when trained model artifacts are missing.
+            if transaction.fraud_checked:
+                return {"status": "already_assessed", "transaction_id": transaction_id,
+                        "risk_score": transaction.risk_score, "risk_level": transaction.risk_level}
+            if not settings.ML_MODELS_ENABLED or not ml_inference_service.is_available():
+                return {"status": "not_assessed", "transaction_id": transaction_id,
+                        "reason": "No validated model is available"}
+
             fraud_service = FraudDetectionService(session)
-            result = await fraud_service.evaluate_transaction(
-                transaction_id=transaction.transaction_id,
-                account_id=transaction.account_id,
-                amount=transaction.amount,
-                merchant_name=transaction.merchant_name,
-                location=transaction.location_country,
-                timestamp=transaction.transaction_timestamp,
-            )
-            
-            # Broadcast if alert created
-            if result.get('alert_created'):
-                await broadcast_alert_created(result['alert'])
-            
+            result = await fraud_service.evaluate_transaction(transaction)
+            if result.get("alert_generated"):
+                await broadcast_alert_created({"alert_id": result["alert_id"],
+                                               "transaction_id": transaction_id})
+
             # Broadcast risk score update
             await broadcast_risk_score_updated(
                 transaction_id=transaction_id,
@@ -104,9 +106,12 @@ def batch_fraud_detection(transaction_ids: list):
                 result = await asyncio.create_task(
                     asyncio.to_thread(process_transaction_fraud_check, txn_id)
                 )
+                if result.get('error') or result.get('status') == 'not_assessed':
+                    results['errors'] += 1
+                    continue
                 results['processed'] += 1
                 
-                if result.get('alert_created'):
+                if result.get('alert_generated'):
                     results['alerts_created'] += 1
                 
                 if result.get('risk_level') in ['high', 'critical']:

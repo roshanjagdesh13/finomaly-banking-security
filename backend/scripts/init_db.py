@@ -2,27 +2,25 @@
 Database Initialization Script
 Creates initial roles, permissions, and admin user
 """
+import argparse
 import asyncio
+import getpass
+import os
 import sys
 from pathlib import Path
 
 # Add parent directory to path
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession, async_sessionmaker
+from sqlalchemy import or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
+from pydantic import EmailStr, TypeAdapter
 
 from app.core.config import settings
-from app.core.security import get_password_hash
-from app.core.database import Base
+from app.core.security import get_password_hash, validate_password_strength
+from app.core.database import async_session_maker, close_db, init_db
 from app.models.user import User, Role, Permission
-
-
-async def create_tables(engine):
-    """Create all database tables"""
-    print("Creating database tables...")
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    print("✓ Tables created successfully")
 
 
 async def create_permissions(session: AsyncSession):
@@ -70,12 +68,15 @@ async def create_permissions(session: AsyncSession):
         {"name": "audit_logs:read", "resource": "audit_logs", "action": "read", "description": "View audit logs"},
     ]
     
-    created_permissions = {}
-    for perm_data in permissions_data:
-        permission = Permission(**perm_data)
-        session.add(permission)
-        created_permissions[perm_data["name"]] = permission
-    
+    names = [entry["name"] for entry in permissions_data]
+    existing = await session.scalars(select(Permission).where(Permission.name.in_(names)))
+    created_permissions = {permission.name: permission for permission in existing}
+    for entry in permissions_data:
+        if entry["name"] not in created_permissions:
+            permission = Permission(**entry)
+            session.add(permission)
+            created_permissions[entry["name"]] = permission
+
     await session.flush()
     print(f"✓ Created {len(permissions_data)} permissions")
     
@@ -85,15 +86,6 @@ async def create_permissions(session: AsyncSession):
 async def create_roles(session: AsyncSession, permissions_map: dict):
     """Create default roles with permissions"""
     print("Creating roles...")
-    
-    # Super Administrator - Full access
-    admin_role = Role(
-        name="Super Administrator",
-        description="Full system access with all permissions",
-        is_system_role=True
-    )
-    admin_role.permissions = list(permissions_map.values())
-    session.add(admin_role)
     
     # Fraud Analyst - Investigation and alert management
     analyst_permissions = [
@@ -108,28 +100,12 @@ async def create_roles(session: AsyncSession, permissions_map: dict):
         "ml_models:read",
         "analytics:read",
     ]
-    analyst_role = Role(
-        name="Fraud Analyst",
-        description="Investigate suspicious transactions and manage fraud cases",
-        is_system_role=True
-    )
-    analyst_role.permissions = [permissions_map[p] for p in analyst_permissions if p in permissions_map]
-    session.add(analyst_role)
-    
     # Banking Operations Officer - Transaction monitoring
     operations_permissions = [
         "transactions:read",
         "alerts:read",
         "analytics:read",
     ]
-    operations_role = Role(
-        name="Banking Operations Officer",
-        description="Monitor transactions and view alerts",
-        is_system_role=True
-    )
-    operations_role.permissions = [permissions_map[p] for p in operations_permissions if p in permissions_map]
-    session.add(operations_role)
-    
     # Auditor - Read-only access for compliance
     auditor_permissions = [
         "transactions:read",
@@ -140,131 +116,85 @@ async def create_roles(session: AsyncSession, permissions_map: dict):
         "analytics:read",
         "reports:generate",
     ]
-    auditor_role = Role(
-        name="Auditor",
-        description="Read-only access for compliance and reporting",
-        is_system_role=True
+    definitions = (
+        ("admin", "Super Administrator", "Full system access with all permissions", list(permissions_map)),
+        ("analyst", "Fraud Analyst", "Investigate suspicious transactions and manage fraud cases", analyst_permissions),
+        ("operations", "Banking Operations Officer", "Monitor transactions and view alerts", operations_permissions),
+        ("auditor", "Auditor", "Read-only access for compliance and reporting", auditor_permissions),
     )
-    auditor_role.permissions = [permissions_map[p] for p in auditor_permissions if p in permissions_map]
-    session.add(auditor_role)
-    
+    roles = {}
+    for key, name, description, permissions in definitions:
+        role = await session.scalar(select(Role).where(Role.name == name))
+        if role is None:
+            role = Role(name=name, description=description, is_system_role=True)
+            role.permissions = [permissions_map[permission] for permission in permissions]
+            session.add(role)
+        elif not role.is_system_role:
+            raise ValueError(f"Non-system role already uses reserved name: {name}")
+        roles[key] = role
     await session.flush()
-    print("✓ Created 4 roles")
-    
-    return {
-        "admin": admin_role,
-        "analyst": analyst_role,
-        "operations": operations_role,
-        "auditor": auditor_role
-    }
+    return roles
 
 
-async def create_admin_user(session: AsyncSession, admin_role: Role):
-    """Create default admin user"""
-    print("Creating admin user...")
-    
-    admin_email = "admin@bankshield.ai"
-    admin_username = "admin"
-    admin_password = "BankShield2024!Admin"  # Change this in production!
-    
-    admin_user = User(
-        email=admin_email,
-        username=admin_username,
-        hashed_password=get_password_hash(admin_password),
-        first_name="System",
-        last_name="Administrator",
-        is_active=True,
-        is_verified=True,
-    )
-    admin_user.roles.append(admin_role)
-    
-    session.add(admin_user)
-    await session.flush()
-    
-    print(f"✓ Created admin user")
-    print(f"  Email: {admin_email}")
-    print(f"  Username: {admin_username}")
-    print(f"  Password: {admin_password}")
-    print(f"  ⚠️  IMPORTANT: Change the admin password after first login!")
+async def initialize_database(username: str, email: str, password: str) -> bool:
+    """Bootstrap a new database; never promote or replace an existing user."""
+    if settings.is_production:
+        raise ValueError("This bootstrap is for local review databases only; use managed migrations and provisioning for production.")
+    username = username.strip()
+    if not username or len(username) > 100:
+        raise ValueError("Admin username must be 1–100 characters.")
+    email = TypeAdapter(EmailStr).validate_python(email.strip()).lower()
+    valid, reason = validate_password_strength(password)
+    if not valid:
+        raise ValueError(reason)
+    await init_db()
+    async with async_session_maker() as session:
+        existing = list(await session.scalars(
+            select(User).options(selectinload(User.roles)).where(
+                or_(User.username == username, User.email == email)
+            )
+        ))
+        if existing:
+            if (len(existing) == 1 and existing[0].username == username
+                    and existing[0].email == email and existing[0].is_admin
+                    and existing[0].is_active):
+                return False
+            raise ValueError("The username or email is already in use. No account was changed.")
+
+        permissions = await create_permissions(session)
+        roles = await create_roles(session, permissions)
+        admin = User(
+            email=email,
+            username=username,
+            hashed_password=get_password_hash(password),
+            first_name="Local",
+            last_name="Administrator",
+            is_active=True,
+            is_verified=True,
+        )
+        admin.roles.append(roles["admin"])
+        session.add(admin)
+        await session.commit()
+        return True
 
 
-async def create_demo_analyst(session: AsyncSession, analyst_role: Role):
-    """Create demo analyst user"""
-    print("Creating demo analyst...")
-    
-    analyst = User(
-        email="analyst@bankshield.ai",
-        username="fraud_analyst",
-        hashed_password=get_password_hash("Analyst2024!"),
-        first_name="Jane",
-        last_name="Smith",
-        is_active=True,
-        is_verified=True,
-    )
-    analyst.roles.append(analyst_role)
-    
-    session.add(analyst)
-    await session.flush()
-    
-    print("✓ Created demo analyst user")
-    print(f"  Email: analyst@bankshield.ai")
-    print(f"  Username: fraud_analyst")
-
-
-async def initialize_database():
-    """Main initialization function"""
-    print("=" * 60)
-    print("BankShield AI - Database Initialization")
-    print("=" * 60)
-    print()
-    
-    # Create async engine
-    database_url = settings.DATABASE_URL.replace("postgresql://", "postgresql+asyncpg://")
-    engine = create_async_engine(database_url, echo=False)
-    
-    # Create async session factory
-    async_session_factory = async_sessionmaker(
-        engine,
-        class_=AsyncSession,
-        expire_on_commit=False,
-    )
-    
+async def main() -> None:
+    parser = argparse.ArgumentParser(description="Set up Finomaly and create one explicitly named local administrator.")
+    parser.add_argument("--username", required=True)
+    parser.add_argument("--email", required=True)
+    args = parser.parse_args()
+    supplied = os.environ.get("FINOMALY_BOOTSTRAP_PASSWORD")
+    if supplied is None and not sys.stdin.isatty():
+        parser.error("Use an interactive terminal or supply FINOMALY_BOOTSTRAP_PASSWORD securely.")
+    password = supplied if supplied is not None else getpass.getpass("Choose an administrator password: ")
     try:
-        # Create tables
-        await create_tables(engine)
-        print()
-        
-        # Create initial data in a session
-        async with async_session_factory() as session:
-            # Create permissions
-            permissions_map = await create_permissions(session)
-            print()
-            
-            # Create roles
-            roles_map = await create_roles(session, permissions_map)
-            print()
-            
-            # Create admin user
-            await create_admin_user(session, roles_map["admin"])
-            print()
-            
-            # Create demo analyst
-            await create_demo_analyst(session, roles_map["analyst"])
-            print()
-            
-            # Commit all changes
-            await session.commit()
-        
-        print("=" * 60)
-        print("✅ Database initialization completed successfully!")
-        print("=" * 60)
-        
-    except Exception as e:
-        print(f"❌ Error during initialization: {e}")
-        raise
+        created = await initialize_database(args.username, args.email, password)
+        print("Administrator created." if created else "Administrator already exists; no changes made.")
+    except ValueError as exc:
+        parser.exit(2, f"Bootstrap stopped: {exc}\n")
     finally:
-        await engine.dispose()
+        await close_db()
 
 
 if __name__ == "__main__":
-    asyncio.run(initialize_database())
+    asyncio.run(main())

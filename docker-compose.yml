@@ -7,14 +7,13 @@ services:
     container_name: bankshield-postgres
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-bankshield}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-bankshield_password}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB:-bankshield_db}
       PGDATA: /var/lib/postgresql/data/pgdata
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./infrastructure/docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-bankshield}"]
       interval: 10s
@@ -32,7 +31,7 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 10s
@@ -51,11 +50,11 @@ services:
         PYTHON_VERSION: 3.12
     container_name: bankshield-backend
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-bankshield}:${POSTGRES_PASSWORD:-bankshield_password}@postgres:5432/${POSTGRES_DB:-bankshield_db}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-bankshield}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bankshield_db}
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
-      - SECRET_KEY=${SECRET_KEY:-dev-secret-key-change-in-production}
+      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY}
       - ENVIRONMENT=${ENVIRONMENT:-development}
       - DEBUG=${DEBUG:-True}
       - CORS_ORIGINS=${CORS_ORIGINS:-http://localhost:3000}
@@ -65,7 +64,7 @@ services:
       - ./ml:/app/ml
       - backend_logs:/app/logs
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -80,7 +79,7 @@ services:
     networks:
       - bankshield-network
     restart: unless-stopped
-    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    command: sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
 
   # Celery Worker for Background Tasks
   worker:
@@ -89,11 +88,11 @@ services:
       dockerfile: Dockerfile
     container_name: bankshield-worker
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-bankshield}:${POSTGRES_PASSWORD:-bankshield_password}@postgres:5432/${POSTGRES_DB:-bankshield_db}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-bankshield}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bankshield_db}
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
-      - SECRET_KEY=${SECRET_KEY:-dev-secret-key-change-in-production}
+      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY}
       - ENVIRONMENT=${ENVIRONMENT:-development}
       - ML_MODEL_PATH=/app/ml/artifacts
     volumes:
@@ -116,11 +115,11 @@ services:
       dockerfile: Dockerfile
     container_name: bankshield-beat
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-bankshield}:${POSTGRES_PASSWORD:-bankshield_password}@postgres:5432/${POSTGRES_DB:-bankshield_db}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-bankshield}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bankshield_db}
       - REDIS_URL=redis://redis:6379/0
       - CELERY_BROKER_URL=redis://redis:6379/1
       - CELERY_RESULT_BACKEND=redis://redis:6379/2
-      - SECRET_KEY=${SECRET_KEY:-dev-secret-key-change-in-production}
+      - SECRET_KEY=${SECRET_KEY:?set SECRET_KEY}
     volumes:
       - ./backend:/app
       - ./ml:/app/ml
@@ -140,6 +139,7 @@ services:
       dockerfile: Dockerfile
       args:
         NODE_VERSION: 24
+      target: base
     container_name: bankshield-frontend
     environment:
       - VITE_API_BASE_URL=http://localhost:8000
@@ -150,7 +150,7 @@ services:
       - ./frontend:/app
       - /app/node_modules
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     depends_on:
       - backend
     networks:

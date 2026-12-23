@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from fastapi import HTTPException, status
 
 from app.models.transaction import Transaction
-from app.models.system import IdempotencyRecord
+from app.models.fraud import FraudAlert, RiskAssessment
 from app.repositories.transaction import TransactionRepository, TransactionFeatureRepository
 from app.repositories.account import AccountRepository
 from app.schemas.transaction import TransactionCreate, TransactionFilterParams
@@ -136,15 +136,7 @@ class TransactionService:
             idempotency_key=transaction_data.idempotency_key
         )
         
-        # Store idempotency record
-        if transaction_data.idempotency_key:
-            await self._store_idempotency_record(
-                transaction_data.idempotency_key,
-                transaction.id
-            )
-        
-        # Note: Fraud detection will be triggered in a background task
-        # after the transaction is successfully created
+        self._apply_amount_policy(transaction)
         
         await self.db.commit()
         await self.db.refresh(transaction)
@@ -223,16 +215,50 @@ class TransactionService:
         existing = await self.transaction_repo.get_by_idempotency_key(idempotency_key)
         return existing
     
-    async def _store_idempotency_record(
-        self,
-        idempotency_key: str,
-        transaction_id: int
-    ) -> None:
-        """Store idempotency record"""
-        # This would use IdempotencyRecord model
-        # For now, we store the key in the transaction itself
-        pass
-    
+    def _apply_amount_policy(self, transaction: Transaction) -> None:
+        """Persist an explainable rule result in the same unit of work as ingestion."""
+        threshold = settings.REVIEW_AMOUNT_THRESHOLD
+        currency = settings.REVIEW_AMOUNT_CURRENCY
+        if not settings.RULES_ENGINE_ENABLED or threshold is None or transaction.currency.upper() != currency:
+            return
+        triggered = transaction.amount >= threshold
+        score = settings.RISK_THRESHOLD_HIGH if triggered else 0
+        level = "high" if triggered else "low"
+        checked_at = datetime.utcnow()
+        version = "amount-threshold-v1"
+        reason = f"Amount meets or exceeds the configured {currency} {threshold:.2f} review threshold."
+        transaction.risk_score = score
+        transaction.risk_level = level
+        transaction.is_suspicious = triggered
+        transaction.fraud_checked = True
+        transaction.fraud_checked_at = checked_at
+        self.db.add(RiskAssessment(
+            transaction_id=transaction.id,
+            overall_risk_score=score,
+            risk_level=level,
+            rule_based_score=score,
+            risk_factors=[reason] if triggered else [],
+            score_components={
+                "policy": version, "currency": currency, "threshold": str(threshold),
+                "amount": str(transaction.amount), "matched": triggered,
+            },
+            assessment_timestamp=checked_at,
+            assessment_version=version,
+        ))
+        if triggered:
+            self.db.add(FraudAlert(
+                alert_id=f"FA-{uuid.uuid4().hex}",
+                transaction_id=transaction.id,
+                alert_type="rule_based",
+                severity=level,
+                risk_score=score,
+                title="Amount threshold exceeded",
+                description=reason,
+                detection_reasons=[reason],
+                triggered_rules=[version],
+                alert_timestamp=checked_at,
+            ))
+
     async def _check_daily_limit(
         self,
         account_id: int,

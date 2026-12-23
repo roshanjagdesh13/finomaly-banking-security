@@ -87,3 +87,9 @@ See [review evidence and scope](docs/reviewer-verification.md) for the browser s
 - This release evaluates the optional local amount rule during ingestion. Durable asynchronous scoring, real-time event streaming and validated ML accuracy are not included in this verification.
 - The local bootstrap creates a fresh schema. Versioned production migrations, isolated PostgreSQL provisioning, secrets, backups, load tests, and operations verification are release gates. The existing Compose file is a development scaffold, not a reviewed production deployment.
 - Load model artifacts only from a trusted directory. To evaluate a versioned artifact set, use `ML_MODEL_PATH` and `ML_ARTIFACT_VERSION` and test the new model before promotion.
+
+### Versioned schema (fresh database only)
+
+Initialize a newly provisioned isolated database using `alembic upgrade head` from `backend/`, after setting its `DATABASE_URL` and a local signing key. Verify it with `alembic check`; then bootstrap the administrative account using the instructions above. The initial migration is not a data migration for existing installations. Existing databases created by the earlier bootstrap must be backed up and reviewed for schema equality before any migration or stamp; never downgrade a populated database. The initial schema downgrade intentionally drops its tables and is tested only on fresh disposable databases. Production restore/rollback testing is still required.
+
+The development Compose scaffold now requires explicit `POSTGRES_PASSWORD` and `SECRET_KEY` values and binds its development ports to loopback. It remains a development scaffold; no production stack or broker/model lifecycle is certified.

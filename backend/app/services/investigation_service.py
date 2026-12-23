@@ -15,6 +15,7 @@ from app.repositories.investigation import (
     InvestigationEvidenceRepository
 )
 from app.repositories.fraud import FraudAlertRepository
+from app.repositories.transaction import TransactionRepository
 
 
 class InvestigationService:
@@ -255,8 +256,9 @@ class InvestigationService:
                 detail="Investigation not found"
             )
         
-        # Update associated alert
-        if investigation.alert:
+        # Load the alert explicitly instead of triggering async ORM lazy loading.
+        alert = await self.alert_repo.get(investigation.alert_id)
+        if alert is not None:
             if outcome == "confirmed_fraud":
                 alert_status = "confirmed_fraud"
             elif outcome == "false_positive":
@@ -265,11 +267,15 @@ class InvestigationService:
                 alert_status = "resolved"
             
             await self.alert_repo.update(
-                investigation.alert_id,
+                alert.id,
                 status=alert_status,
                 resolved_at=datetime.utcnow(),
                 resolved_by=user_id
             )
+            if outcome in {"confirmed_fraud", "false_positive"}:
+                await TransactionRepository(self.db).update(
+                    alert.transaction_id, is_fraud=(outcome == "confirmed_fraud")
+                )
         
         await self.db.commit()
         return investigation

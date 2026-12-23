@@ -3,11 +3,11 @@ import { useNavigate } from 'react-router-dom'
 import { authAPI } from '@/services/api'
 
 interface User {
-  id: string
+  id: number
   email: string
   first_name: string
   last_name: string
-  role: string
+  roles: { id: number; name: string }[]
 }
 
 interface AuthContextType {
@@ -68,12 +68,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Store token
       localStorage.setItem('access_token', response.access_token)
       
-      // Set user data from response
-      setUser(response.user)
+      // Login returns tokens; load the authenticated analyst profile separately.
+      setUser(await authAPI.getCurrentUser())
       
       // Navigate to dashboard
       navigate('/dashboard')
     } catch (error: any) {
+      localStorage.removeItem('access_token')
+      setUser(null)
       console.error('Login failed:', error)
       throw new Error(error.response?.data?.detail || 'Login failed')
     }

@@ -27,7 +27,7 @@ api.interceptors.request.use(
 api.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    if (error.response?.status === 401 && error.config?.url !== '/api/v1/auth/login') {
       // Token expired or invalid
       localStorage.removeItem('access_token')
       localStorage.removeItem('user')
@@ -97,10 +97,32 @@ export const investigationsAPI = {
   },
 }
 
+export interface MonitoringDashboard {
+  timeframe_hours: number
+  generated_at: string
+  transactions: number
+  flagged: number
+  confirmed_fraud: number
+  assessed: number
+  open_alerts: number
+  risk_distribution: Record<string, number>
+  recent_alerts: Array<{
+    id: string
+    transaction_reference: string
+    title: string
+    amount: string
+    currency: string
+    risk_score: number
+    severity: string
+    status: string
+    timestamp: string
+  }>
+}
+
 // Analytics API
 export const analyticsAPI = {
   getDashboardStats: async () => {
-    const response = await api.get('/api/v1/analytics/dashboard')
+    const response = await api.get<MonitoringDashboard>('/api/v1/analytics/dashboard')
     return response.data
   },
 }

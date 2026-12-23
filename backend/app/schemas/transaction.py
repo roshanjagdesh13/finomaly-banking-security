@@ -13,8 +13,8 @@ class TransactionCreate(BaseModel):
     transaction_id: str = Field(..., min_length=1, max_length=100)
     sender_account_reference: Optional[str] = None
     receiver_account_reference: Optional[str] = None
-    amount: Decimal = Field(..., gt=0, decimal_places=2)
-    currency: str = Field(default="USD", max_length=3)
+    amount: Decimal = Field(..., gt=0, max_digits=15, decimal_places=2)
+    currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
     transaction_type: str = Field(..., max_length=50)
     description: Optional[str] = None
     
@@ -82,6 +82,7 @@ class TransactionResponse(BaseModel):
     risk_score: int
     risk_level: str
     is_suspicious: bool
+    fraud_checked: bool = False
     transaction_timestamp: datetime
     created_at: datetime
     
@@ -126,7 +127,6 @@ class TransactionDetailResponse(TransactionResponse):
     latitude: Optional[Decimal]
     longitude: Optional[Decimal]
     is_fraud: Optional[bool]
-    fraud_checked: bool
     fraud_checked_at: Optional[datetime]
     metadata: Optional[Dict[str, Any]] = Field(validation_alias=AliasChoices("metadata_json", "metadata"))
 class TransactionListResponse(BaseModel):
